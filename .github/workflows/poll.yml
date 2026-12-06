@@ -1,0 +1,68 @@
+name: poll
+run-name: ${{ inputs.version && format('th-tool {0} (by hand)', inputs.version) || 'poll Maven Central' }}
+
+# Every 30 minutes: is there a release of th-tool on Maven Central without native binaries here yet?
+# - reads https://repo1.maven.org/maven2/io/github/krm-demo/th-tool/maven-metadata.xml and takes the newest version;
+# - nothing to do when this repository already has a GitHub release with that tag;
+# - nothing to do yet when th-tool-<version>.jar does not download (the metadata can come before the files);
+# - otherwise build.yml builds, checks and releases it.
+# By hand (Actions → poll → Run workflow): any version from Maven Central, if it has no release here yet.
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "a version of io.github.krm-demo:th-tool on Maven Central, like 21.35.1 (empty: the newest)"
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+# one poll at a time: a poll that starts while a build runs waits, then sees its release and stops
+concurrency:
+  group: poll
+  cancel-in-progress: false
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WANTED: ${{ inputs.version }}
+    steps:
+      - name: The newest version without a release here
+        id: find
+        run: |
+          set -euo pipefail
+          central=https://repo1.maven.org/maven2/io/github/krm-demo/th-tool
+          if [ -n "$WANTED" ]; then
+            VERSION=$WANTED
+          else
+            VERSION=$(curl -fsSL "$central/maven-metadata.xml" \
+              | sed -n 's|.*<version>\([0-9][0-9.]*\)</version>.*|\1|p' | sort -V | tail -1)
+          fi
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "not a release version: '$VERSION'" >&2; exit 1; }
+          echo "th-tool $VERSION on Maven Central"
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "- th-tool $VERSION already has native binaries: nothing to do" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! curl -fsIL -o /dev/null "$central/$VERSION/th-tool-$VERSION.jar"; then
+            if [ -n "$WANTED" ]; then echo "th-tool-$VERSION.jar is not on Maven Central" >&2; exit 1; fi
+            echo "- th-tool-$VERSION.jar does not download yet: the next poll tries again" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "- th-tool $VERSION: building the native binaries" >> "$GITHUB_STEP_SUMMARY"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: find
+    if: needs.find.outputs.version
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.find.outputs.version }}
