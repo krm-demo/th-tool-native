@@ -215,3 +215,29 @@ jobs:
             --title "th-tool $VERSION" --notes-file notes.md --latest="$([ "$newest" = "$VERSION" ] && echo true || echo false)" \
             th-tool-*.tar.gz th-tool-*.zip "th-tool-$VERSION-checksums.txt" ../../install.sh
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          echo "NEWEST=$([ "$newest" = "$VERSION" ] && echo true || echo false)" >> "$GITHUB_ENV"
+
+      # krm-demo-release-bot (a GitHub App with "Actions: write" on the channel repositories) starts the channels
+      # at once; their schedule stays as the safety net. An older version (built by hand) starts nothing.
+      - name: Without krm-demo-release-bot
+        if: vars.RELEASE_BOT_APP_ID == '' && env.NEWEST == 'true'
+        run: |
+          echo "- krm-demo-release-bot is not set up (RELEASE_BOT_APP_ID): the channels pick $VERSION up on their schedule" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/create-github-app-token@v3
+        id: bot
+        if: vars.RELEASE_BOT_APP_ID != '' && env.NEWEST == 'true'
+        with:
+          app-id: ${{ vars.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          owner: krm-demo
+          repositories: homebrew-native,scoop-native,linux-native
+      - name: Start Homebrew, Scoop and apt/dnf
+        if: steps.bot.outputs.token
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          set -euo pipefail
+          for repo in homebrew-native scoop-native linux-native; do
+            gh workflow run th-tool.yml --repo "krm-demo/$repo" -f "version=$VERSION"
+            echo "- started krm-demo/$repo for th-tool $VERSION: https://github.com/krm-demo/$repo/actions/workflows/th-tool.yml" >> "$GITHUB_STEP_SUMMARY"
+          done
