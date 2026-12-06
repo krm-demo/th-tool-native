@@ -1,0 +1,217 @@
+name: build
+
+# The native binaries of one release of th-tool, called by poll.yml (or by a pull request of this repository, which
+# builds and checks them for the newest version on Maven Central but releases nothing).
+# Every binary is built on its own system from the jars that Maven Central serves for the version, plus the
+# native-image setup of this repository (src/main), and checked with every example of the help from the core-utils
+# tag of that version. Then the job "release":
+#   1. checks that th-tool-<version>.jar has the same SHA-256 on Maven Central and in every build;
+#   2. creates the GitHub release <version> with the archives, th-tool-<version>-checksums.txt and install.sh.
+# Linux binaries are built in Red Hat UBI 9 (glibc 2.34): they run on RHEL 9, Ubuntu 22.04, Debian 12 and newer.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "a version of io.github.krm-demo:th-tool on Maven Central"
+        type: string
+        required: true
+  pull_request:
+
+permissions:
+  contents: write     # gh release create
+
+concurrency:
+  group: build-${{ inputs.version || github.ref }}
+  cancel-in-progress: ${{ !inputs.version }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$VERSION" ]; then
+            VERSION=$(curl -fsSL https://repo1.maven.org/maven2/io/github/krm-demo/th-tool/maven-metadata.xml \
+              | sed -n 's|.*<version>\([0-9][0-9.]*\)</version>.*|\1|p' | sort -V | tail -1)
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "### th-tool $VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: version
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64,   runner: ubuntu-latest,    container: "registry.access.redhat.com/ubi9/ubi:latest" }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, container: "registry.access.redhat.com/ubi9/ubi:latest" }
+          - { target: macos-arm64, runner: macos-latest }
+          - { target: macos-x64,   runner: macos-15-intel }
+          # windows-2022: GraalVM names newer Windows by an older table, and the examples of older releases compare
+          # os.name with the JVM's exactly
+          - { target: windows-x64, runner: windows-2022 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # native-image needs gcc, the headers of glibc and zlib; git, tar and findutils are for checkout and gradlew
+      - name: Red Hat packages
+        if: matrix.container
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc glibc-devel zlib-devel git unzip tar gzip findutils which
+          dnf install -y --setopt=install_weak_deps=False zsh || echo "no zsh in the UBI repositories: bash only"
+
+      - uses: actions/checkout@v7
+
+      # only for the examples: the tests of th-tool at the tag of the release
+      - uses: actions/checkout@v7
+        with:
+          repository: krm-demo/core-utils
+          ref: ${{ env.VERSION }}
+          path: core-utils
+          fetch-depth: 0          # th-tool reads the git history and the release tags
+
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          distribution: graalvm-community
+          java-version: 25
+          github-token: ${{ github.token }}
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: zsh
+        if: runner.os == 'Linux' && !matrix.container
+        run: sudo apt-get install -y -qq zsh > /dev/null
+
+      - name: Native binary
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          ./gradlew centralJarsCopy nativeCompile "-Pth-tool.release=$VERSION"
+          mkdir -p build/dist
+          (cd build/central-jars && sha256sum "th-tool-$VERSION.jar") > "build/dist/jar-${{ matrix.target }}.sha256"
+          cat "build/dist/jar-${{ matrix.target }}.sha256"
+
+      - name: Every example of the help, run by the native binary
+        working-directory: core-utils
+        run: |
+          set -euo pipefail
+          bin=../build/native/nativeCompile/th-tool
+          if [ "$RUNNER_OS" = Windows ]; then
+            bin="\"$(cygpath -m "$PWD/$bin.exe")\""     # D:/a/... in quotes: the same for bash and cmd.exe
+          else
+            bin="$(cd "$(dirname "$bin")" && pwd)/th-tool"
+          fi
+          eval "$bin --version"
+          # the same version as the jars of the release
+          env "ORG_GRADLE_PROJECT_version=$VERSION" "ORG_GRADLE_PROJECT_cu.repo.ref=$VERSION" \
+            ./gradlew :th-tool:cliExamplesTest "-Pth-tool.cmd=$bin"
+
+      - name: Archive
+        run: |
+          set -euo pipefail
+          name="th-tool-$VERSION-${{ matrix.target }}"
+          mkdir -p "build/dist/$name"
+          cp LICENSE core-utils/NOTICE "build/dist/$name/"
+          cd build/dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp ../native/nativeCompile/th-tool.exe "$name/"
+            7z a -bd -tzip "$name.zip" "$name" > /dev/null
+            ls -la "$name.zip"
+          else
+            cp ../native/nativeCompile/th-tool "$name/"
+            tar -czf "$name.tar.gz" "$name"
+            ls -la "$name.tar.gz"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.target }}
+          path: |
+            build/dist/th-tool-*.tar.gz
+            build/dist/th-tool-*.zip
+            build/dist/jar-*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ matrix.target }}
+          path: |
+            core-utils/th-tool/build/reports/tests/cliExamplesTest/
+            core-utils/th-tool/build/test-results/cliExamplesTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    needs: [version, build]
+    if: inputs.version
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: build/dist
+          merge-multiple: true
+
+      - name: The same th-tool jar on Maven Central and in every binary
+        run: |
+          set -euo pipefail
+          jar="th-tool-$VERSION.jar"
+          curl -fsSL -o "build/$jar" "https://repo1.maven.org/maven2/io/github/krm-demo/th-tool/$VERSION/$jar"
+          central=$(sha256sum "build/$jar" | cut -d' ' -f1)
+          echo "Maven Central: $central"
+          for f in build/dist/jar-*.sha256; do
+            built=$(cut -d' ' -f1 "$f")
+            echo "$(basename "$f" .sha256): $built"
+            [ "$built" = "$central" ] || { echo "::error::$(basename "$f" .sha256) was built from another $jar"; exit 1; }
+          done
+          echo "SHA256=$central" >> "$GITHUB_ENV"
+
+      - name: GitHub release
+        run: |
+          set -euo pipefail
+          cd build/dist
+          sha256sum th-tool-*.tar.gz th-tool-*.zip > "th-tool-$VERSION-checksums.txt"
+          cat "th-tool-$VERSION-checksums.txt"
+          newest=$( { gh release list --repo "$GITHUB_REPOSITORY" --json tagName --jq '.[].tagName'; echo "$VERSION"; } \
+                    | sort -V | tail -1)
+          {
+            echo "Native binaries of [io.github.krm-demo:th-tool:$VERSION](https://central.sonatype.com/artifact/io.github.krm-demo/th-tool/$VERSION),"
+            echo "built by [this workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from the jars on Maven Central"
+            echo "(\`th-tool-$VERSION.jar\` SHA-256 \`$SHA256\`) and checked with every example of the help of"
+            echo "[core-utils $VERSION](https://github.com/krm-demo/core-utils/tree/$VERSION/th-tool)."
+            echo
+            echo '```sh'
+            echo "curl -fsSL https://raw.githubusercontent.com/krm-demo/th-tool-native/main/install.sh | sh -s -- $VERSION"
+            echo '```'
+            echo
+            echo "Homebrew, Scoop, apt and dnf: see the [README](https://github.com/krm-demo/th-tool-native#install)."
+            echo
+            echo '```'
+            cat "th-tool-$VERSION-checksums.txt"
+            echo '```'
+          } > notes.md
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "th-tool $VERSION" --notes-file notes.md --latest="$([ "$newest" = "$VERSION" ] && echo true || echo false)" \
+            th-tool-*.tar.gz th-tool-*.zip "th-tool-$VERSION-checksums.txt" ../../install.sh
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
