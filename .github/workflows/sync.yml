@@ -1,0 +1,20 @@
+# Every hour: does every channel serve the newest th-tool from Maven Central? A table in the summary of the run.
+# The run fails when a channel is still behind 3 hours after the jar came to Maven Central (the whole chain takes
+# about an hour), and GitHub e-mails a failed scheduled run to whoever last changed its schedule.
+name: sync
+
+on:
+  schedule:
+    - cron: "50 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Maven Central, th-tool-native, Homebrew, Scoop, apt, dnf
+        run: scripts/sync-status.sh --grace 3

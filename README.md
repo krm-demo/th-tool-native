@@ -65,6 +65,18 @@ Nothing calls this repository: it looks for new releases by itself.
 
 By hand: Actions → poll → Run workflow, with a version from Maven Central.
 
+## Are all channels in sync?
+
+```bash
+scripts/sync-status.sh
+```
+
+prints the newest version on Maven Central next to what th-tool-native, Homebrew, Scoop, apt and dnf serve, and exits 1
+when one of them is behind. [sync.yml](.github/workflows/sync.yml) runs it every hour and fails when a channel is still
+behind 3 hours after the jar came to Maven Central: a failed scheduled run comes by e-mail. A release here, and in each
+channel repository a release `th-tool-<version>`, mean that version reached it: **Watch → Custom → Releases** on them
+for an e-mail at each step.
+
 ## Build it locally
 
 You need [GraalVM 25](https://www.graalvm.org/downloads/) (Community is enough) as `JAVA_HOME`, and on Linux `gcc`,
