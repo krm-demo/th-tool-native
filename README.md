@@ -1,5 +1,7 @@
 # th-tool-native
 
+[th-tool docs](https://github.com/krm-demo/core-utils/tree/main/th-tool#readme) · [core-utils](https://github.com/krm-demo/core-utils) · **th-tool-native** · [homebrew-native](https://github.com/krm-demo/homebrew-native) · [scoop-native](https://github.com/krm-demo/scoop-native) · [linux-native](https://github.com/krm-demo/linux-native)
+
 Native binaries of [th-tool](https://github.com/krm-demo/core-utils/tree/main/th-tool) for Linux, macOS and Windows:
 one file, no Java, made by [GraalVM native-image](https://www.graalvm.org/latest/reference-manual/native-image/) from
 each release of `io.github.krm-demo:th-tool` on Maven Central. It starts about 15 times faster than on the JVM:
@@ -10,6 +12,9 @@ each release of `io.github.krm-demo:th-tool` on Maven Central. It starts about 1
 | native binary | ~40 ms |
 
 ## Install
+
+What th-tool does, its commands, templates and examples: [th-tool in krm-demo/core-utils](https://github.com/krm-demo/core-utils/tree/main/th-tool#readme).
+The same tool on the JVM: `jbang th-tool@krm-demo/core-utils`.
 
 | System | Install | Update | Remove |
 |---|---|---|---|
