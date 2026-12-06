@@ -52,11 +52,19 @@ jobs:
             echo "- th-tool $VERSION already has native binaries: nothing to do" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if ! curl -fsIL -o /dev/null "$central/$VERSION/th-tool-$VERSION.jar"; then
-            if [ -n "$WANTED" ]; then echo "th-tool-$VERSION.jar is not on Maven Central" >&2; exit 1; fi
-            echo "- th-tool-$VERSION.jar does not download yet: the next poll tries again" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          # Central says a version is there some minutes before its CDN serves the jar everywhere. Asked for a
+          # version (dispatched by release-public, or by hand), wait for it up to 30 minutes; on a schedule the next
+          # poll tries again.
+          jar="$central/$VERSION/th-tool-$VERSION.jar"
+          for attempt in $(seq 1 30); do
+            curl -fsIL -o /dev/null "$jar" && break
+            if [ -z "$WANTED" ]; then
+              echo "- th-tool-$VERSION.jar does not download yet: the next poll tries again" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            [ "$attempt" = 30 ] && { echo "th-tool-$VERSION.jar does not download from Maven Central in 30 minutes" >&2; exit 1; }
+            echo "attempt $attempt: th-tool-$VERSION.jar does not download yet, waiting a minute"; sleep 60
+          done
           echo "- th-tool $VERSION: building the native binaries" >> "$GITHUB_STEP_SUMMARY"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -66,3 +74,4 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.find.outputs.version }}
+    secrets: inherit      # RELEASE_BOT_PRIVATE_KEY: the release job starts the channels

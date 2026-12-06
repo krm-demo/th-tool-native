@@ -41,12 +41,19 @@ The last line names the jars and the workflow run that built and checked the bin
 
 ## How a release gets here
 
-Nothing calls this repository: it looks for new releases by itself.
+```
+core-utils release-public ──krm-demo-release-bot──▶ poll.yml here ──▶ build.yml ──▶ GitHub release
+GitHub release here       ──krm-demo-release-bot──▶ homebrew-native, scoop-native, linux-native
+```
 
-1. [poll.yml](.github/workflows/poll.yml), every 30 minutes, reads
+1. **Right after a release**: the workflow *release-public* of core-utils starts [poll.yml](.github/workflows/poll.yml)
+   here with the new version, through the GitHub App **krm-demo-release-bot** (permission "Actions: write" on this
+   repository and the three channels; the workflows get a short-lived token from it). poll waits up to 30 minutes
+   until Maven Central serves the jar, then calls build.yml.
+2. **The safety net**: poll.yml also runs every 30 minutes and reads
    [maven-metadata.xml](https://repo1.maven.org/maven2/io/github/krm-demo/th-tool/maven-metadata.xml) of th-tool on
-   Maven Central. When the newest version has no release here yet and its jar really downloads, it calls build.yml.
-2. [build.yml](.github/workflows/build.yml) builds the binary on five systems:
+   Maven Central. When the newest version has no release here yet and its jar downloads, it calls build.yml.
+3. [build.yml](.github/workflows/build.yml) builds the binary on five systems:
 
    | Target | Runner | Notes |
    |---|---|---|
@@ -57,11 +64,14 @@ Nothing calls this repository: it looks for new releases by itself.
    The binary is made only from the jars that Maven Central serves for that version
    ([build.gradle.kts](build.gradle.kts)) plus the native-image setup of this repository, and checked with every
    example of the help of th-tool, from the [core-utils](https://github.com/krm-demo/core-utils) tag of the version.
-3. The job `release` checks that `th-tool-<version>.jar` has the same SHA-256 on Maven Central and in every build,
-   then creates the GitHub release with the archives, `th-tool-<version>-checksums.txt` and `install.sh`.
-4. [homebrew-native](https://github.com/krm-demo/homebrew-native), [scoop-native](https://github.com/krm-demo/scoop-native)
-   and [linux-native](https://github.com/krm-demo/linux-native) poll the releases of this repository in the same way,
-   test an install, and publish.
+4. The job `release` checks that `th-tool-<version>.jar` has the same SHA-256 on Maven Central and in every build,
+   creates the GitHub release with the archives, `th-tool-<version>-checksums.txt` and `install.sh`, and (for the
+   newest version) starts [homebrew-native](https://github.com/krm-demo/homebrew-native),
+   [scoop-native](https://github.com/krm-demo/scoop-native) and [linux-native](https://github.com/krm-demo/linux-native)
+   through krm-demo-release-bot. They test an install and publish; they also look for new releases here every
+   30 minutes by themselves.
+
+Without the App (no variable `RELEASE_BOT_APP_ID`) every step still happens, on the schedules alone.
 
 By hand: Actions → poll → Run workflow, with a version from Maven Central.
 
