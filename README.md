@@ -26,6 +26,9 @@ The same tool on the JVM: `jbang th-tool@krm-demo/core-utils`.
 | Node.js 18+ ([npm](https://www.npmjs.com/package/th-tool)) | `npm install th-tool`, or `npx th-tool ...` (the binary and a JavaScript API; [npm-native](https://github.com/krm-demo/npm-native)) | `npm update th-tool` | `npm uninstall th-tool` |
 | any Linux or macOS | `curl -fsSL https://raw.githubusercontent.com/krm-demo/th-tool-native/main/install.sh \| sh` | the same again | `rm ~/.local/bin/th-tool` |
 
+When a new version reaches each of these, how to see which version you have, and how to upgrade every way of
+installing th-tool (also JBang, notebooks and the GitHub Action): [upgrading](https://github.com/krm-demo/core-utils/blob/main/docs/upgrading.md).
+
 [install.sh](install.sh) puts `th-tool` into `~/.local/bin` (another directory: `TH_TOOL_BIN=/usr/local/bin`, an
 exact version: `sh -s -- 21.37.1`), checks the SHA-256 of the download and tells you if that directory is not on your
 `PATH` yet. Every [release](https://github.com/krm-demo/th-tool-native/releases) has the archives to unpack by hand:
