@@ -1,6 +1,6 @@
 # th-tool-native
 
-[th-tool docs](https://github.com/krm-demo/core-utils/tree/main/th-tool#readme) · [core-utils](https://github.com/krm-demo/core-utils) · **th-tool-native** · [homebrew-native](https://github.com/krm-demo/homebrew-native) · [scoop-native](https://github.com/krm-demo/scoop-native) · [linux-native](https://github.com/krm-demo/linux-native)
+[th-tool docs](https://github.com/krm-demo/core-utils/tree/main/th-tool#readme) · [core-utils](https://github.com/krm-demo/core-utils) · **th-tool-native** · [homebrew-native](https://github.com/krm-demo/homebrew-native) · [scoop-native](https://github.com/krm-demo/scoop-native) · [linux-native](https://github.com/krm-demo/linux-native) · [pypi-native](https://github.com/krm-demo/pypi-native) · [npm-native](https://github.com/krm-demo/npm-native)
 
 Native binaries of [th-tool](https://github.com/krm-demo/core-utils/tree/main/th-tool) for Linux, macOS and Windows:
 one file, no Java, made by [GraalVM native-image](https://www.graalvm.org/latest/reference-manual/native-image/) from
@@ -22,6 +22,8 @@ The same tool on the JVM: `jbang th-tool@krm-demo/core-utils`.
 | Windows with [Scoop](https://scoop.sh) | `scoop bucket add krm-demo-native https://github.com/krm-demo/scoop-native`, then `scoop install krm-demo-native/th-tool` | `scoop update th-tool` | `scoop uninstall th-tool` |
 | Ubuntu 22.04+, Debian 12+ | the apt repository of [krm-demo/linux-native](https://github.com/krm-demo/linux-native#ubuntu-debian-amd64-arm64), then `sudo apt install th-tool` | `sudo apt upgrade th-tool` | `sudo apt remove th-tool` |
 | RHEL 9, Amazon Linux 2023 | the dnf repository of [krm-demo/linux-native](https://github.com/krm-demo/linux-native#rhel-9-rockyalma-9-amazon-linux-2023-x86_64-aarch64), then `sudo dnf install th-tool` | `sudo dnf upgrade th-tool` | `sudo dnf remove th-tool` |
+| Python 3.9+ ([PyPI](https://pypi.org/project/th-tool/)) | `pip install th-tool` (the binary and `import th_tool`; [pypi-native](https://github.com/krm-demo/pypi-native)) | `pip install -U th-tool` | `pip uninstall th-tool` |
+| Node.js 18+ ([npm](https://www.npmjs.com/package/th-tool)) | `npm install th-tool`, or `npx th-tool ...` (the binary and a JavaScript API; [npm-native](https://github.com/krm-demo/npm-native)) | `npm update th-tool` | `npm uninstall th-tool` |
 | any Linux or macOS | `curl -fsSL https://raw.githubusercontent.com/krm-demo/th-tool-native/main/install.sh \| sh` | the same again | `rm ~/.local/bin/th-tool` |
 
 [install.sh](install.sh) puts `th-tool` into `~/.local/bin` (another directory: `TH_TOOL_BIN=/usr/local/bin`, an
@@ -43,7 +45,7 @@ The last line names the jars and the workflow run that built and checked the bin
 
 ```
 core-utils release-public ──krm-demo-release-bot──▶ poll.yml here ──▶ build.yml ──▶ GitHub release
-GitHub release here       ──krm-demo-release-bot──▶ homebrew-native, scoop-native, linux-native
+GitHub release here       ──krm-demo-release-bot──▶ homebrew-native, scoop-native, linux-native, pypi-native, npm-native
 ```
 
 1. **Right after a release**: the workflow *release-public* of core-utils starts [poll.yml](.github/workflows/poll.yml)
@@ -67,9 +69,12 @@ GitHub release here       ──krm-demo-release-bot──▶ homebrew-native, s
 4. The job `release` checks that `th-tool-<version>.jar` has the same SHA-256 on Maven Central and in every build,
    creates the GitHub release with the archives, `th-tool-<version>-checksums.txt` and `install.sh`, and (for the
    newest version) starts [homebrew-native](https://github.com/krm-demo/homebrew-native),
-   [scoop-native](https://github.com/krm-demo/scoop-native) and [linux-native](https://github.com/krm-demo/linux-native)
+   [scoop-native](https://github.com/krm-demo/scoop-native), [linux-native](https://github.com/krm-demo/linux-native),
+   [pypi-native](https://github.com/krm-demo/pypi-native) and [npm-native](https://github.com/krm-demo/npm-native)
    through krm-demo-release-bot. They test an install and publish; they also look for new releases here every
-   30 minutes by themselves.
+   30 minutes by themselves. PyPI and npm take a version only when its core-utils tag has the package
+   (`th-tool-python/`, `th-tool-node/`), and publish from the bot or the schedule only when their repository variable
+   `PUBLISH_PYPI` / `PUBLISH_NPM` is `true`.
 
 Without the App (no variable `RELEASE_BOT_APP_ID`) every step still happens, on the schedules alone.
 
@@ -81,8 +86,8 @@ By hand: Actions → poll → Run workflow, with a version from Maven Central.
 scripts/sync-status.sh
 ```
 
-prints the newest version on Maven Central next to what th-tool-native, Homebrew, Scoop, apt and dnf serve, and exits 1
-when one of them is behind. [sync.yml](.github/workflows/sync.yml) runs it every hour and fails when a channel is still
+prints the newest version on Maven Central next to what th-tool-native, Homebrew, Scoop, apt, dnf, PyPI and npm serve,
+and exits 1 when one of them is behind (PyPI and npm say "not yet" until their first release, which is not behind). [sync.yml](.github/workflows/sync.yml) runs it every hour and fails when a channel is still
 behind 3 hours after the jar came to Maven Central: a failed scheduled run comes by e-mail. A release here, and in each
 channel repository a release `th-tool-<version>`, mean that version reached it: **Watch → Custom → Releases** on them
 for an e-mail at each step.
