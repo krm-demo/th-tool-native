@@ -230,8 +230,8 @@ jobs:
           app-id: ${{ vars.RELEASE_BOT_APP_ID }}
           private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
           owner: krm-demo
-          repositories: homebrew-native,scoop-native,linux-native
-      - name: Start Homebrew, Scoop and apt/dnf
+          repositories: homebrew-native,scoop-native,linux-native,pypi-native,npm-native
+      - name: Start Homebrew, Scoop, apt/dnf, PyPI and npm
         if: steps.bot.outputs.token
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
@@ -240,4 +240,11 @@ jobs:
           for repo in homebrew-native scoop-native linux-native; do
             gh workflow run th-tool.yml --repo "krm-demo/$repo" -f "version=$VERSION"
             echo "- started krm-demo/$repo for th-tool $VERSION: https://github.com/krm-demo/$repo/actions/workflows/th-tool.yml" >> "$GITHUB_STEP_SUMMARY"
+          done
+          # PyPI and npm publish from the bot only when their repository variable PUBLISH_PYPI / PUBLISH_NPM is true;
+          # until then the run says so and stops
+          gh workflow run publish.yml --repo krm-demo/pypi-native -f "version=$VERSION" -f index=pypi
+          gh workflow run publish.yml --repo krm-demo/npm-native -f "version=$VERSION"
+          for repo in pypi-native npm-native; do
+            echo "- started krm-demo/$repo for th-tool $VERSION: https://github.com/krm-demo/$repo/actions/workflows/publish.yml" >> "$GITHUB_STEP_SUMMARY"
           done

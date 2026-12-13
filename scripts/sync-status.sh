@@ -20,6 +20,10 @@ native=$(get https://api.github.com/repos/krm-demo/th-tool-native/releases/lates
 brew=$(get "$RAW/homebrew-native/main/Formula/th-tool.rb" | sed -n 's/^  version "\(.*\)"$/\1/p')
 scoop=$(get "$RAW/scoop-native/main/bucket/th-tool.json" | jq -r .version)
 apt() { get "$PAGES/apt/dists/stable/main/binary-$1/Packages" | sed -n 's/^Version: \(.*\)-1$/\1/p' | newest; }
+# PyPI and npm: "not yet" until the first version beyond the npm placeholder 0.0.0 (it does not count as behind)
+pypi=$(get https://pypi.org/pypi/th-tool/json 2>/dev/null | jq -r '.info.version // empty' || true)
+npm=$(get https://registry.npmjs.org/th-tool/latest 2>/dev/null | jq -r '.version // empty' || true)
+[ "$npm" = 0.0.0 ] && npm=
 dnf() {
   local primary
   primary=$(get "$PAGES/rpm/repodata/repomd.xml" | sed -n 's|.*href="\(repodata/[^"]*-primary\.xml\.[a-z]*\)".*|\1|p')
@@ -35,13 +39,17 @@ rows=(
   "apt|arm64|$(apt arm64)|$PAGES/"
   "dnf / yum|x86_64|$(dnf x86_64)|$PAGES/"
   "dnf / yum|aarch64|$(dnf aarch64)|$PAGES/"
+  "PyPI|th-tool|${pypi:-not yet}|https://pypi.org/project/th-tool/"
+  "npm|th-tool|${npm:-not yet}|https://www.npmjs.com/package/th-tool"
 )
 
 behind=0
 table="| Where | What | Version | |"$'\n'"|---|---|---|---|"
 for row in "${rows[@]}"; do
   IFS='|' read -r where what version url <<< "$row"
-  if [ "$version" = "$central" ]; then mark="✅"; else mark="❌ behind"; behind=$((behind + 1)); fi
+  if [ "$version" = "$central" ]; then mark="✅"
+  elif [ "$version" = "not yet" ]; then mark="(no release there yet)"
+  else mark="❌ behind"; behind=$((behind + 1)); fi
   table+=$'\n'"| $where | $what | ${version:-none} $mark | $url |"
 done
 echo "$table"
