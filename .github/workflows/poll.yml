@@ -1,12 +1,14 @@
 name: poll
-run-name: ${{ inputs.version && format('th-tool {0} (by hand)', inputs.version) || 'poll Maven Central' }}
+run-name: ${{ inputs.attempt > 1 && format('th-tool {0} (try {1})', inputs.version, inputs.attempt) || inputs.version && format('th-tool {0} (by hand)', inputs.version) || 'poll Maven Central' }}
 
 # Every 30 minutes: is there a release of th-tool on Maven Central without native binaries here yet?
 # - reads https://repo1.maven.org/maven2/io/github/krm-demo/th-tool/maven-metadata.xml and takes the newest version;
 # - nothing to do when this repository already has a GitHub release with that tag;
-# - nothing to do yet when th-tool-<version>.jar does not download (the metadata can come before the files);
+# - nothing to do yet when its jar, POM or Gradle module does not download (the metadata comes before the files);
 # - otherwise build.yml builds, checks and releases it.
 # By hand (Actions → poll → Run workflow): any version from Maven Central, if it has no release here yet.
+# A failed build does not wait for the schedule (GitHub runs it hours late at busy times): the job "again" starts
+# this workflow once more for the same version, up to 3 tries; the schedule stays a safety net.
 
 on:
   schedule:
@@ -17,6 +19,11 @@ on:
         description: "a version of io.github.krm-demo:th-tool on Maven Central, like 21.35.1 (empty: the newest)"
         type: string
         required: false
+      attempt:
+        description: "set by the job \"again\" below: which try of this version this is"
+        type: number
+        required: false
+        default: 1
 
 permissions:
   contents: write
@@ -55,15 +62,17 @@ jobs:
           # Central says a version is there some minutes before its CDN serves the jar everywhere. Asked for a
           # version (dispatched by release-public, or by hand), wait for it up to 30 minutes; on a schedule the next
           # poll tries again.
-          jar="$central/$VERSION/th-tool-$VERSION.jar"
+          # The build resolves th-tool by its POM and Gradle module, not only the jar: wait for all three.
+          base="$central/$VERSION/th-tool-$VERSION"
           for attempt in $(seq 1 30); do
-            curl -fsIL -o /dev/null "$jar" && break
+            curl -fsIL -o /dev/null "$base.jar" && curl -fsIL -o /dev/null "$base.pom" \
+              && curl -fsIL -o /dev/null "$base.module" && break
             if [ -z "$WANTED" ]; then
-              echo "- th-tool-$VERSION.jar does not download yet: the next poll tries again" >> "$GITHUB_STEP_SUMMARY"
+              echo "- th-tool $VERSION does not download yet (jar, pom, module): the next poll tries again" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            [ "$attempt" = 30 ] && { echo "th-tool-$VERSION.jar does not download from Maven Central in 30 minutes" >&2; exit 1; }
-            echo "attempt $attempt: th-tool-$VERSION.jar does not download yet, waiting a minute"; sleep 60
+            [ "$attempt" = 30 ] && { echo "th-tool $VERSION does not download from Maven Central in 30 minutes" >&2; exit 1; }
+            echo "attempt $attempt: th-tool $VERSION does not download yet (jar, pom, module), waiting a minute"; sleep 60
           done
           echo "- th-tool $VERSION: building the native binaries" >> "$GITHUB_STEP_SUMMARY"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -75,3 +84,22 @@ jobs:
     with:
       version: ${{ needs.find.outputs.version }}
     secrets: inherit      # RELEASE_BOT_PRIVATE_KEY: the release job starts the channels
+
+  # the build failed: start the poll again for this version (it waits until Central serves the files, then builds)
+  again:
+    needs: [find, build]
+    if: failure() && needs.find.outputs.version && (inputs.attempt || 1) < 3
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write      # gh workflow run
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.find.outputs.version }}
+      NEXT: ${{ (inputs.attempt || 1) + 1 }}
+    steps:
+      - run: |
+          set -euo pipefail
+          sleep 300       # give Maven Central's CDN five minutes
+          gh workflow run poll.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f "version=$VERSION" -f "attempt=$NEXT"
+          echo "- the build of th-tool $VERSION failed: started try $NEXT of 3" >> "$GITHUB_STEP_SUMMARY"
