@@ -96,10 +96,24 @@ jobs:
         if: runner.os == 'Linux' && !matrix.container
         run: sudo apt-get install -y -qq zsh > /dev/null
 
-      - name: Native binary
+      # Maven Central's CDN does not serve every file of a fresh release at the same moment: one runner can miss the
+      # POM of th-tool or of a dependency minutes after another got it (21.54.2: linux-x64 missed it, 4 others built).
+      # Try up to 6 times a minute apart; --refresh-dependencies, because Gradle remembers a miss and asks no more.
+      - name: The jars from Maven Central
         run: |
           set -euo pipefail
           git config --global --add safe.directory '*'
+          refresh=""
+          for attempt in 1 2 3 4 5 6; do
+            ./gradlew centralJarsCopy "-Pth-tool.release=$VERSION" $refresh && break
+            [ "$attempt" = 6 ] && { echo "::error::th-tool $VERSION does not resolve from Maven Central in 6 attempts"; exit 1; }
+            echo "::warning::attempt $attempt: th-tool $VERSION does not resolve from Maven Central yet, again in a minute"
+            refresh=--refresh-dependencies; sleep 60
+          done
+
+      - name: Native binary
+        run: |
+          set -euo pipefail
           ./gradlew centralJarsCopy nativeCompile "-Pth-tool.release=$VERSION"
           mkdir -p build/dist
           (cd build/central-jars && sha256sum "th-tool-$VERSION.jar") > "build/dist/jar-${{ matrix.target }}.sha256"
