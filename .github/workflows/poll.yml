@@ -85,22 +85,32 @@ jobs:
       version: ${{ needs.find.outputs.version }}
     secrets: inherit      # RELEASE_BOT_PRIVATE_KEY: the release job starts the channels
 
-  # the build failed: start the poll again for this version (it waits until Central serves the files, then builds)
+  # the run failed, or a job got no runner (cancelled): start it again for this version instead of waiting for the
+  # schedule, up to 3 tries; after the third, open an issue so it never fails silently
   again:
     needs: [find, build]
-    if: failure() && needs.find.outputs.version && (inputs.attempt || 1) < 3
+    if: always() && needs.find.outputs.version && (needs.build.result == 'failure' || needs.build.result == 'cancelled')
     runs-on: ubuntu-latest
     permissions:
       actions: write      # gh workflow run
+      issues: write       # gh issue create
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.find.outputs.version }}
       ATTEMPT: ${{ inputs.attempt || 1 }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - run: |
           set -euo pipefail
+          if [ "$ATTEMPT" -ge 3 ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label claude-code \
+              --title "the native build of th-tool $VERSION failed 3 times" \
+              --body "The third try failed: $RUN. The schedule may still pick it up; check the logs and start it by hand if needed."
+            echo "- the native build of th-tool $VERSION failed 3 times: opened an issue" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           NEXT=$((ATTEMPT + 1))
-          sleep 300       # give Maven Central's CDN five minutes
+          sleep 300
           gh workflow run poll.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
             -f "version=$VERSION" -f "attempt=$NEXT"
-          echo "- the build of th-tool $VERSION failed: started try $NEXT of 3" >> "$GITHUB_STEP_SUMMARY"
+          echo "- the native build of th-tool $VERSION failed: started try $NEXT of 3" >> "$GITHUB_STEP_SUMMARY"
