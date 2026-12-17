@@ -4,9 +4,13 @@ name: build
 # builds and checks them for the newest version on Maven Central but releases nothing).
 # Every binary is built on its own system from the jars that Maven Central serves for the version, plus the
 # native-image setup of this repository (src/main), and checked with every example of the help from the core-utils
-# tag of that version. Then the job "release":
-#   1. checks that th-tool-<version>.jar has the same SHA-256 on Maven Central and in every build;
-#   2. creates the GitHub release <version> with the archives, th-tool-<version>-checksums.txt and install.sh.
+# tag of that version.
+# With bundle=true (release-public of core-utils) the jars of io.github.krm-demo come from the release bundle on the
+# GitHub release of core-utils (signed, the same upload that Maven Central gets), so the build need not wait for
+# Central. Then the job "release":
+#   1. creates the GitHub release <version> as a draft, with the archives, th-tool-<version>-checksums.txt and install.sh;
+#   2. waits until Maven Central serves th-tool-<version>.jar and checks it has the same SHA-256 as every build;
+#   3. makes the release public and, unless start-channels is off, starts the channels.
 # Linux binaries are built in Red Hat UBI 9 (glibc 2.34): they run on RHEL 9, Ubuntu 22.04, Debian 12 and newer.
 
 on:
@@ -16,6 +20,14 @@ on:
         description: "a version of io.github.krm-demo:th-tool on Maven Central"
         type: string
         required: true
+      bundle:
+        description: "the jars of io.github.krm-demo from the release bundle of core-utils, not from Maven Central"
+        type: boolean
+        default: false
+      start-channels:
+        description: "start Homebrew, Scoop, apt/dnf, PyPI and npm after the release"
+        type: boolean
+        default: true
   pull_request:
 
 permissions:
@@ -43,8 +55,36 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "### th-tool $VERSION" >> "$GITHUB_STEP_SUMMARY"
 
-  build:
+  # the release bundle of core-utils: checked with key.gpg (the key that signs the jars on Maven Central), unzipped
+  # into a Maven repository for the build jobs
+  bundle:
     needs: version
+    if: inputs.bundle || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          set -euo pipefail
+          zip="core-utils-$VERSION-bundle.zip"
+          gh release download "$VERSION" --repo krm-demo/core-utils --pattern "$zip" --pattern "$zip.asc" --dir build
+          gpg --batch --import key.gpg
+          gpg --batch --verify "build/$zip.asc" "build/$zip"
+          unzip -q "build/$zip" -d build/bundle-repo
+          ls "build/bundle-repo/io/github/krm-demo/th-tool/$VERSION/"
+          echo "- the release bundle $zip of core-utils: signature checked" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-repo
+          path: build/bundle-repo
+          if-no-files-found: error
+          retention-days: 3
+
+  build:
+    needs: [version, bundle]
+    if: always() && needs.version.result == 'success' && needs.bundle.result != 'failure' && needs.bundle.result != 'cancelled'
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
@@ -65,6 +105,7 @@ jobs:
         shell: bash
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      REPO: ${{ (inputs.bundle || github.event_name == 'pull_request') && '-Pth-tool.repo=build/bundle-repo' || '' }}
     steps:
       # native-image needs gcc, the headers of glibc and zlib; git, tar and findutils are for checkout and gradlew
       - name: Red Hat packages
@@ -92,6 +133,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      - uses: actions/download-artifact@v8
+        if: inputs.bundle || github.event_name == 'pull_request'
+        with:
+          name: bundle-repo
+          path: build/bundle-repo
+
       - name: zsh
         if: runner.os == 'Linux' && !matrix.container
         run: sudo apt-get install -y -qq zsh > /dev/null
@@ -105,7 +152,7 @@ jobs:
           git config --global --add safe.directory '*'
           refresh=""
           for attempt in 1 2 3 4 5 6; do
-            ./gradlew centralJarsCopy "-Pth-tool.release=$VERSION" $refresh && break
+            ./gradlew centralJarsCopy "-Pth-tool.release=$VERSION" $REPO $refresh && break
             [ "$attempt" = 6 ] && { echo "::error::th-tool $VERSION does not resolve from Maven Central in 6 attempts"; exit 1; }
             echo "::warning::attempt $attempt: th-tool $VERSION does not resolve from Maven Central yet, again in a minute"
             refresh=--refresh-dependencies; sleep 60
@@ -114,7 +161,7 @@ jobs:
       - name: Native binary
         run: |
           set -euo pipefail
-          ./gradlew centralJarsCopy nativeCompile "-Pth-tool.release=$VERSION"
+          ./gradlew centralJarsCopy nativeCompile "-Pth-tool.release=$VERSION" $REPO
           mkdir -p build/dist
           (cd build/central-jars && sha256sum "th-tool-$VERSION.jar") > "build/dist/jar-${{ matrix.target }}.sha256"
           cat "build/dist/jar-${{ matrix.target }}.sha256"
@@ -176,9 +223,11 @@ jobs:
     needs: [version, build]
     if: inputs.version
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.version }}
+      SOURCE: ${{ inputs.bundle && 'the release bundle of core-utils (the same jars as on Maven Central)' || 'the jars on Maven Central' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -187,32 +236,28 @@ jobs:
           path: build/dist
           merge-multiple: true
 
-      - name: The same th-tool jar on Maven Central and in every binary
+      - name: The same th-tool jar in every binary
         run: |
           set -euo pipefail
-          jar="th-tool-$VERSION.jar"
-          curl -fsSL -o "build/$jar" "https://repo1.maven.org/maven2/io/github/krm-demo/th-tool/$VERSION/$jar"
-          central=$(sha256sum "build/$jar" | cut -d' ' -f1)
-          echo "Maven Central: $central"
-          for f in build/dist/jar-*.sha256; do
-            built=$(cut -d' ' -f1 "$f")
-            echo "$(basename "$f" .sha256): $built"
-            [ "$built" = "$central" ] || { echo "::error::$(basename "$f" .sha256) was built from another $jar"; exit 1; }
-          done
-          echo "SHA256=$central" >> "$GITHUB_ENV"
+          cat build/dist/jar-*.sha256
+          sums=$(cut -d' ' -f1 build/dist/jar-*.sha256 | sort -u)
+          [ "$(wc -l <<< "$sums")" = 1 ] || { echo "::error::the binaries were built from different jars"; exit 1; }
+          echo "SHA256=$sums" >> "$GITHUB_ENV"
 
-      - name: GitHub release
+      # a draft first: nobody sees it (install.sh and the channels take only public releases) until the gate below
+      - name: Draft release
         run: |
           set -euo pipefail
+          if [ "$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$VERSION" --repo "$GITHUB_REPOSITORY" --yes      # left by a run that did not finish
+          fi
           cd build/dist
           sha256sum th-tool-*.tar.gz th-tool-*.zip > "th-tool-$VERSION-checksums.txt"
           cat "th-tool-$VERSION-checksums.txt"
-          newest=$( { gh release list --repo "$GITHUB_REPOSITORY" --json tagName --jq '.[].tagName'; echo "$VERSION"; } \
-                    | sort -V | tail -1)
           {
             echo "Native binaries of [io.github.krm-demo:th-tool:$VERSION](https://central.sonatype.com/artifact/io.github.krm-demo/th-tool/$VERSION),"
-            echo "built by [this workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from the jars on Maven Central"
-            echo "(\`th-tool-$VERSION.jar\` SHA-256 \`$SHA256\`) and checked with every example of the help of"
+            echo "built by [this workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from $SOURCE"
+            echo "(\`th-tool-$VERSION.jar\` SHA-256 \`$SHA256\`, the same on Maven Central) and checked with every example of the help of"
             echo "[core-utils $VERSION](https://github.com/krm-demo/core-utils/tree/$VERSION/th-tool)."
             echo
             echo '```sh'
@@ -225,21 +270,47 @@ jobs:
             cat "th-tool-$VERSION-checksums.txt"
             echo '```'
           } > notes.md
-          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "th-tool $VERSION" --notes-file notes.md --latest="$([ "$newest" = "$VERSION" ] && echo true || echo false)" \
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "th-tool $VERSION" --notes-file notes.md \
             th-tool-*.tar.gz th-tool-*.zip "th-tool-$VERSION-checksums.txt" ../../install.sh
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
-          echo "NEWEST=$([ "$newest" = "$VERSION" ] && echo true || echo false)" >> "$GITHUB_ENV"
+
+      # the gate: Maven Central serves th-tool-<version>.jar and it is the jar of every binary (waits up to 45 minutes)
+      - name: The same th-tool jar on Maven Central
+        run: |
+          set -euo pipefail
+          jar="th-tool-$VERSION.jar"
+          for attempt in $(seq 1 45); do
+            curl -fsSL -o "build/$jar" "https://repo1.maven.org/maven2/io/github/krm-demo/th-tool/$VERSION/$jar" && break
+            [ "$attempt" = 45 ] && { echo "::error::Maven Central does not serve $jar in 45 minutes: the release stays a draft"; exit 1; }
+            echo "attempt $attempt: Maven Central does not serve $jar yet, waiting a minute"; sleep 60
+          done
+          central=$(sha256sum "build/$jar" | cut -d' ' -f1)
+          echo "Maven Central: $central"
+          echo "the binaries:  $SHA256"
+          [ "$central" = "$SHA256" ] \
+            || { echo "::error::the binaries were built from another $jar than Maven Central serves: the release stays a draft"; exit 1; }
+          echo "- Maven Central serves the same \`$jar\` (SHA-256 \`$central\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Public release
+        run: |
+          set -euo pipefail
+          newest=$( { gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --json tagName --jq '.[].tagName'; echo "$VERSION"; } \
+                    | sort -V | tail -1)
+          NEWEST=$([ "$newest" = "$VERSION" ] && echo true || echo false)
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$NEWEST"
+          echo "- the release $VERSION is public (latest: $NEWEST)" >> "$GITHUB_STEP_SUMMARY"
+          echo "NEWEST=$NEWEST" >> "$GITHUB_ENV"
 
       # krm-demo-release-bot (a GitHub App with "Actions: write" on the channel repositories) starts the channels
       # at once; their schedule stays as the safety net. An older version (built by hand) starts nothing.
       - name: Without krm-demo-release-bot
-        if: vars.RELEASE_BOT_APP_ID == '' && env.NEWEST == 'true'
+        if: vars.RELEASE_BOT_APP_ID == '' && env.NEWEST == 'true' && inputs.start-channels
         run: |
           echo "- krm-demo-release-bot is not set up (RELEASE_BOT_APP_ID): the channels pick $VERSION up on their schedule" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/create-github-app-token@v3
         id: bot
-        if: vars.RELEASE_BOT_APP_ID != '' && env.NEWEST == 'true'
+        if: vars.RELEASE_BOT_APP_ID != '' && env.NEWEST == 'true' && inputs.start-channels
         with:
           app-id: ${{ vars.RELEASE_BOT_APP_ID }}
           private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
