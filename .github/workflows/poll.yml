@@ -110,25 +110,34 @@ jobs:
       start-channels: ${{ inputs.start-channels != false }}
     secrets: inherit      # RELEASE_BOT_PRIVATE_KEY: the release job starts the channels
 
-  # the run failed, or a job got no runner (cancelled): start it again for this version instead of waiting for the
-  # schedule, up to 3 tries; after the third, open an issue so it never fails silently
+  # the release of this version is not public after the build: start it again for this version instead of waiting
+  # for the schedule, up to 3 tries; after the third, open an issue so it never fails silently.
+  # It looks at the outcome (is the GitHub release public?), not at needs.build.result: in 21.56.1 the macOS arm64
+  # job got no runner, the build failed, and a condition on the result skipped this job, so nothing tried again.
   again:
     needs: [find, build]
-    if: always() && needs.find.outputs.version && (needs.build.result == 'failure' || needs.build.result == 'cancelled')
+    if: always() && needs.find.outputs.version
     runs-on: ubuntu-latest
     permissions:
       actions: write      # gh workflow run
+      contents: read      # gh release view (a draft reads as "missing": not public either way)
       issues: write       # gh issue create
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.find.outputs.version }}
       ATTEMPT: ${{ inputs.attempt || 1 }}
+      BUILD_RESULT: ${{ needs.build.result }}
       BUNDLE: ${{ inputs.bundle || false }}
       START_CHANNELS: ${{ inputs.start-channels != false }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - run: |
           set -euo pipefail
+          draft=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null || echo missing)
+          if [ "$draft" = false ]; then
+            echo "th-tool-native $VERSION is public: nothing to try again"; exit 0
+          fi
+          echo "- th-tool-native $VERSION is not public (release: $draft; build: $BUILD_RESULT)" >> "$GITHUB_STEP_SUMMARY"
           if [ "$ATTEMPT" -ge 3 ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --label claude-code \
               --title "the native build of th-tool $VERSION failed 3 times" \
