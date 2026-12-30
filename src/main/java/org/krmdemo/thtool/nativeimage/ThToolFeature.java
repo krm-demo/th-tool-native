@@ -43,9 +43,15 @@ public final class ThToolFeature implements Feature {
         "java.lang", "java.math", "java.net", "java.nio.file", "java.time", "java.time.format", "java.time.temporal",
         "java.util", "java.util.regex", "java.util.stream");
 
-    /** packages of the libraries (without subpackages) whose public classes are registered */
+    /**
+     * packages of the libraries (without subpackages) whose public classes are registered: th-tool 21.100 and newer
+     * use Jackson 3 ({@code tools.jackson}), older releases Jackson 2 ({@code com.fasterxml.jackson}); a package
+     * that is not on the class path registers nothing
+     */
     static final Set<String> LIBRARY_PACKAGES = Set.of(
-        "org.thymeleaf.expression", "com.fasterxml.jackson.databind", "com.fasterxml.jackson.databind.node");
+        "org.thymeleaf.expression",
+        "tools.jackson.databind", "tools.jackson.databind.node",
+        "com.fasterxml.jackson.databind", "com.fasterxml.jackson.databind.node");
 
     @Override
     public String getDescription() {
