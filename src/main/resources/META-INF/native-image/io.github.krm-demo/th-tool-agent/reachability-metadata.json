@@ -76,6 +76,12 @@
       "type": "ch.qos.logback.core.spi.ContextAware"
     },
     {
+      "type": "com.ctc.wstx.stax.WstxInputFactory"
+    },
+    {
+      "type": "com.ctc.wstx.stax.WstxOutputFactory"
+    },
+    {
       "type": "com.fasterxml.jackson.databind.deser.BeanDeserializerModifier[]"
     },
     {
@@ -163,6 +169,9 @@
       "type": "java.lang.ClassLoader"
     },
     {
+      "type": "java.lang.Cloneable"
+    },
+    {
       "type": "java.lang.Comparable"
     },
     {
@@ -170,6 +179,9 @@
     },
     {
       "type": "java.lang.Integer"
+    },
+    {
+      "type": "java.lang.Iterable"
     },
     {
       "type": "java.lang.Long"
@@ -187,6 +199,9 @@
       "type": "java.lang.ObjectCustomizer"
     },
     {
+      "type": "java.lang.Object[]"
+    },
+    {
       "type": "java.lang.Record"
     },
     {
@@ -202,6 +217,13 @@
           "name": "split",
           "parameterTypes": [
             "java.lang.String"
+          ]
+        },
+        {
+          "name": "substring",
+          "parameterTypes": [
+            "int",
+            "int"
           ]
         }
       ]
@@ -306,10 +328,46 @@
       "type": "java.time.format.DateTimeFormatter"
     },
     {
+      "type": "java.util.AbstractCollection"
+    },
+    {
+      "type": "java.util.AbstractList"
+    },
+    {
+      "type": "java.util.AbstractMap"
+    },
+    {
+      "type": "java.util.ArrayList",
+      "methods": [
+        {
+          "name": "size",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "java.util.Arrays"
     },
     {
+      "type": "java.util.Collection"
+    },
+    {
       "type": "java.util.Collections"
+    },
+    {
+      "type": "java.util.ImmutableCollections$AbstractImmutableCollection"
+    },
+    {
+      "type": "java.util.ImmutableCollections$AbstractImmutableList"
+    },
+    {
+      "type": "java.util.ImmutableCollections$AbstractImmutableMap"
+    },
+    {
+      "type": "java.util.ImmutableCollections$ListN"
+    },
+    {
+      "type": "java.util.ImmutableCollections$MapN"
     },
     {
       "type": "java.util.List"
@@ -328,6 +386,12 @@
     },
     {
       "type": "java.util.Objects"
+    },
+    {
+      "type": "java.util.RandomAccess"
+    },
+    {
+      "type": "java.util.SequencedCollection"
     },
     {
       "type": "java.util.Set"
@@ -399,6 +463,27 @@
       "type": "org.thymeleaf.context.ITemplateContext"
     },
     {
+      "type": "org.thymeleaf.engine.IterationStatusVar",
+      "methods": [
+        {
+          "name": "getCount",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.thymeleaf.expression.Strings",
+      "methods": [
+        {
+          "name": "listJoin",
+          "parameterTypes": [
+            "java.util.List",
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
       "type": "org.thymeleaf.expression.Temporals",
       "methods": [
         {
@@ -446,6 +531,14 @@
     },
     {
       "type": "org.thymeleaf.standard.expression.MultiplicationDivisionRemainderExpression"
+    },
+    {
+      "type": "org.thymeleaf.standard.expression.OGNLVariableExpressionEvaluator",
+      "fields": [
+        {
+          "name": "MEMBER_ACCESS"
+        }
+      ]
     },
     {
       "type": "org.thymeleaf.standard.expression.OrExpression"
@@ -651,6 +744,66 @@
     },
     {
       "type": "sun.util.resources.cldr.CalendarData"
+    },
+    {
+      "type": "tools.jackson.core.json.JsonWriteFeature"
+    },
+    {
+      "type": "tools.jackson.databind.ObjectMapper"
+    },
+    {
+      "type": "tools.jackson.databind.SerializationFeature"
+    },
+    {
+      "type": "tools.jackson.databind.cfg.MapperBuilder",
+      "methods": [
+        {
+          "name": "defaultDateFormat",
+          "parameterTypes": [
+            "java.text.DateFormat"
+          ]
+        },
+        {
+          "name": "findAndAddModules",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "tools.jackson.databind.deser.Deserializers[]"
+    },
+    {
+      "type": "tools.jackson.databind.deser.KeyDeserializers[]"
+    },
+    {
+      "type": "tools.jackson.databind.deser.ValueDeserializerModifier[]"
+    },
+    {
+      "type": "tools.jackson.databind.deser.ValueInstantiators[]"
+    },
+    {
+      "type": "tools.jackson.databind.json.JsonMapper",
+      "methods": [
+        {
+          "name": "builder",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "tools.jackson.databind.json.JsonMapper$Builder",
+      "methods": [
+        {
+          "name": "build",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "tools.jackson.databind.ser.Serializers[]"
+    },
+    {
+      "type": "tools.jackson.databind.ser.ValueSerializerModifier[]"
     }
   ],
   "resources": [
@@ -679,7 +832,19 @@
       "glob": "META-INF/services/javax.xml.parsers.SAXParserFactory"
     },
     {
+      "glob": "META-INF/services/javax.xml.stream.XMLInputFactory"
+    },
+    {
+      "glob": "META-INF/services/javax.xml.stream.XMLOutputFactory"
+    },
+    {
       "glob": "META-INF/services/org.slf4j.spi.SLF4JServiceProvider"
+    },
+    {
+      "glob": "META-INF/services/tools.jackson.databind.JacksonModule"
+    },
+    {
+      "glob": "META-INF/th-tool/native-build.properties"
     },
     {
       "glob": "ch/qos/logback/classic/logback-classic-version.properties"
@@ -698,13 +863,28 @@
       "glob": "logback.xml"
     },
     {
+      "glob": "org/krmdemo/core/plot/glyphs/dejavu-mono.glyphs"
+    },
+    {
       "glob": "org/krmdemo/core/plot/glyphs/latin-modern.glyphs"
+    },
+    {
+      "glob": "org/krmdemo/core/text/figlet/slant.flf"
+    },
+    {
+      "glob": "org/krmdemo/core/text/figlet/small.flf"
+    },
+    {
+      "glob": "org/krmdemo/core/text/figlet/standard.flf"
     },
     {
       "glob": "org/krmdemo/thtool/examples/_page.html"
     },
     {
       "glob": "org/krmdemo/thtool/examples/runtime-info.html"
+    },
+    {
+      "glob": "org/krmdemo/thtool/examples/svg-viewport.html"
     },
     {
       "glob": "org/thymeleaf/thymeleaf.properties"
